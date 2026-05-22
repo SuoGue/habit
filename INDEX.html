@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2D 물리 시뮬레이터 (hm)</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f5f5f7;
+            color: #1d1d1f;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            background: #ffffff;
+            border-radius: 16px;
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+            padding: 24px;
+            width: 100%;
+            max-width: 800px;
+        }
+        h1 {
+            font-size: 1.5rem;
+            margin-bottom: 16px;
+            text-align: center;
+        }
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-bottom: 20px;
+            background: #fcfcfd;
+            padding: 16px;
+            border-radius: 12px;
+            border: 1px solid #e5e5ea;
+        }
+        .control-group {
+            flex: 1;
+            min-width: 150px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        label {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #86868b;
+        }
+        input[type="range"] {
+            width: 100%;
+            accent-color: #0071e3;
+        }
+        .stats {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+        .btn-clear {
+            background-color: #ff3b30;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: background 0.2s;
+        }
+        .btn-clear:hover {
+            background-color: #d72c21;
+        }
+        canvas {
+            background: #1c1c1e;
+            border-radius: 12px;
+            display: block;
+            width: 100%;
+            height: 400px;
+            cursor: crosshair;
+        }
+        .guide {
+            text-align: center;
+            font-size: 0.85rem;
+            color: #86868b;
+            margin-top: 12px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>2D Physics Sandbox</h1>
+    
+    <div class="controls">
+        <div class="control-group">
+            <label for="gravity">중력 (Gravity): <span id="gravity-val">9.8</span></label>
+            <input type="range" id="gravity" min="0" max="25" step="0.1" value="9.8">
+        </div>
+        <div class="control-group">
+            <label for="elasticity">탄성 (Elasticity): <span id="elasticity-val">0.7</span></label>
+            <input type="range" id="elasticity" min="0" max="1" step="0.05" value="0.7">
+        </div>
+        <div class="control-group stats">
+            <div>공 개수: <span id="ball-count">0</span></div>
+            <button class="btn-clear" id="clear-btn">화면 초기화</button>
+        </div>
+    </div>
+
+    <canvas id="sandbox"></canvas>
+    <p class="guide">화면을 클릭하거나 드래그하면 공이 생성됩니다.</p>
+</div>
+
+<script>
+    const canvas = document.getElementById('sandbox');
+    const ctx = canvas.getContext('2d');
+
+    // 슬라이더 및 UI 요소
+    const gravitySlider = document.getElementById('gravity');
+    const gravityVal = document.getElementById('gravity-val');
+    const elasticitySlider = document.getElementById('elasticity');
+    const elasticityVal = document.getElementById('elasticity-val');
+    const ballCountTxt = document.getElementById('ball-count');
+    const clearBtn = document.getElementById('clear-btn');
+
+    // 물리 환경 변수
+    let gravity = parseFloat(gravitySlider.value);
+    let elasticity = parseFloat(elasticitySlider.value);
+    const friction = 0.99; // 공기 저항
+    let balls = [];
+
+    // 해상도 맞추기
+    function resizeCanvas() {
+        canvas.width = canvas.clientWidth;
+        canvas.height = canvas.clientHeight;
+    }
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    // 슬라이더 이벤트
+    gravitySlider.addEventListener('input', (e) => {
+        gravity = parseFloat(e.target.value);
+        gravityVal.textContent = gravity;
+    });
+    elasticitySlider.addEventListener('input', (e) => {
+        elasticity = parseFloat(e.target.value);
+        elasticityVal.textContent = elasticity;
+    });
+    clearBtn.addEventListener('click', () => {
+        balls = [];
+        ballCountTxt.textContent = 0;
+    });
+
+    // 공 클래스 생성
+    class Ball {
+        constructor(x, y) {
+            this.x = x;
+            this.y = y;
+            this.radius = Math.random() * 10 + 10; // 10 ~ 20 크기
+            this.vx = (Math.random() - 0.5) * 10;
+            this.vy = (Math.random() - 0.5) * 10;
+            this.color = `hsl(${Math.random() * 360}, 80%, 60%)`;
+        }
+
+        update() {
+            // 중력 적용 (프레임 보정 생략한 단순 물리)
+            this.vy += gravity * 0.1;
+            
+            // 공기 저항
+            this.vx *= friction;
+            this.vy *= friction;
+
+            // 위치 이동
+            this.x += this.vx;
+            this.y += this.vy;
+
+            // 바닥 및 천장 충돌 처리
+            if (this.y + this.radius > canvas.height) {
+                this.y = canvas.height - this.radius;
+                this.vy = -this.vy * elasticity;
+            } else if (this.y - this.radius < 0) {
+                this.y = this.radius;
+                this.vy = -this.vy * elasticity;
+            }
+
+            // 좌우 벽 충돌 처리
+            if (this.x + this.radius > canvas.width) {
+                this.x = canvas.width - this.radius;
+                this.vx = -this.vx * elasticity;
+            } else if (this.x - this.radius < 0) {
+                this.x = this.radius;
+                this.vx = -this.vx * elasticity;
+            }
+        }
+
+        draw() {
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+            ctx.fillStyle = this.color;
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = this.color;
+            ctx.fill();
+            ctx.closePath();
+            ctx.shadowBlur = 0; // 그림자 초기화
+        }
+    }
+
+    // 마우스 이벤트로 공 생성
+    let isDrawing = false;
+
+    function spawnBall(e) {
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        
+        // 캔버스 영역 내부일 때만 생성
+        if(x >= 0 && x <= canvas.width && y >= 0 && y <= canvas.height) {
+            balls.push(new Ball(x, y));
+            ballCountTxt.textContent = balls.length;
+        }
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        isDrawing = true;
+        spawnBall(e);
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+        if (isDrawing) spawnBall(e);
+    });
+
+    window.addEventListener('mouseup', () => {
+        isDrawing = false;
+    });
+
+    // 터치 스크린 대응
+    canvas.addEventListener('touchstart', (e) => {
+        isDrawing = true;
+        spawnBall(e.touches[0]);
+    });
+    canvas.addEventListener('touchmove', (e) => {
+        if (isDrawing) spawnBall(e.touches[0]);
+    });
+    window.addEventListener('touchend', () => {
+        isDrawing = false;
+    });
+
+    // 애니메이션 루프
+    function animate() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        balls.forEach(ball => {
+            ball.update();
+            ball.draw();
+        });
+
+        requestAnimationFrame(animate);
+    }
+
+    animate();
+</script>
+
+</body>
+</html>
